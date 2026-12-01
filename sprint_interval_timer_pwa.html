@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SprintTimer" />
+  <meta name="description" content="Trackside & gym Sprint & Interval Timer PWA with split recording and goal-time alerts." />
+  <title>Sprint & Interval Timer PWA</title>
+
+  <!-- Inline App Icon (SVG Data URI) for Apple Touch & Manifest -->
+  <link id="apple-touch-icon" rel="apple-touch-icon" href="" />
+  <link id="manifest-link" rel="manifest" href="" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Inter & JetBrains Mono for crisp tabular numbers -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Tabular numbers prevent layout jitter during high-speed millisecond updates */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+      font-feature-settings: "tnum";
+    }
+
+    /* Prevent accidental double-tap zoom on rapid mobile taps */
+    button, .tap-zone {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      50% { box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+    }
+    .pause-done-pulse {
+      animation: pulseBorder 1.4s infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-emerald-500 selection:text-slate-950">
+
+  <!-- Top App Header -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20">
+          <!-- Stopwatch SVG Icon -->
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <circle cx="12" cy="13" r="8"></circle>
+            <path d="M12 9v4l2.5 2.5"></path>
+            <path d="M9 2h6"></path>
+            <path d="M12 2v3"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">SprintTimer <span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 align-middle">PWA</span></h1>
+          <p id="pwa-status" class="text-[11px] text-slate-400 leading-none mt-0.5">Ready offline</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher & Sound Toggle -->
+      <div class="flex items-center gap-2">
+        <!-- Sound Mute/Unmute Button -->
+        <button id="btn-sound" type="button" title="Toggle Audio Alerts" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center justify-center">
+          <svg id="icon-sound-on" class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" class="w-5 h-5 text-slate-500 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <!-- Segmented Mode Toggle -->
+        <div class="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700" role="tablist">
+          <button id="tab-edit" type="button" role="tab" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+            Edit Mode
+          </button>
+          <button id="tab-run" type="button" role="tab" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+            Run Mode
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast / Inline Notification Banner -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-3">
+    <div id="toast-message" class="px-4 py-2.5 rounded-xl bg-slate-800 text-white text-sm font-semibold shadow-2xl border border-slate-600 flex items-center gap-2">
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-4 py-5 pb-24">
+
+    <!-- ==================== EDIT MODE VIEW ==================== -->
+    <section id="view-edit" class="space-y-6">
+      <!-- Quick Presets & Actions Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+        <div class="text-xs sm:text-sm text-slate-300 font-medium">
+          Define your sequence of <span class="text-emerald-400 font-semibold">Sprints</span> &amp; <span class="text-amber-400 font-semibold">Pauses</span>.
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-load-sample" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 border border-slate-700 transition">
+            Load Sample Workout
+          </button>
+          <button id="btn-clear-all" type="button" class="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-xs font-semibold text-rose-300 border border-rose-800/60 transition">
+            Clear All
+          </button>
+        </div>
+      </div>
+
+      <!-- Add / Edit Subtimer Forms Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Add Sprint Card -->
+        <form id="form-add-sprint" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-lg">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              Add Sprint
+            </h2>
+            <span class="text-[11px] text-slate-400">Stopwatch + Goal</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="sprint-distance" class="block text-xs font-semibold text-slate-300 mb-1">Distance (m)</label>
+              <input id="sprint-distance" type="number" min="1" step="1" value="100" required
+                class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none px-3 py-2.5 text-sm font-bold text-white tabular-nums"
+                placeholder="e.g. 100" />
+            </div>
+            <div>
+              <label for="sprint-goal" class="block text-xs font-semibold text-slate-300 mb-1">Goal Time (sec or mm:ss)</label>
+              <input id="sprint-goal" type="text" value="12.5" required
+                class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none px-3 py-2.5 text-sm font-bold text-white tabular-nums"
+                placeholder="12.5 or 1:05" />
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm transition shadow-md shadow-emerald-500/15">
+            + Add Sprint Subtimer
+          </button>
+        </form>
+
+        <!-- Add Pause Card -->
+        <form id="form-add-pause" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-lg">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              Add Pause / Rest
+            </h2>
+            <span class="text-[11px] text-slate-400">Countdown</span>
+          </div>
+
+          <div>
+            <label for="pause-duration" class="block text-xs font-semibold text-slate-300 mb-1">Duration (sec or mm:ss)</label>
+            <input id="pause-duration" type="text" value="60" required
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none px-3 py-2.5 text-sm font-bold text-white tabular-nums"
+              placeholder="60 or 1:30" />
+          </div>
+
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-slate-950 font-extrabold text-sm transition shadow-md shadow-amber-400/15">
+            + Add Pause Subtimer
+          </button>
+        </form>
+      </div>
+
+      <!-- Configured Sequence List -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-400">
+            Workout Sequence (<span id="edit-count">0</span>)
+          </h3>
+          <button id="btn-go-run" type="button" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow">
+            Start Workout in Run Mode →
+          </button>
+        </div>
+
+        <div id="edit-list" class="space-y-2.5">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== RUN MODE VIEW ==================== -->
+    <section id="view-run" class="hidden space-y-5">
+      <!-- Run Progress & Controls Header -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Workout Progress</div>
+          <div class="text-lg font-extrabold text-white mt-0.5 tabular-nums">
+            <span id="run-completed-count" class="text-emerald-400">0</span> / <span id="run-total-count">0</span> Completed
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-view-report" type="button" class="hidden px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-lg shadow-emerald-500/20">
+            View Report
+          </button>
+          <button id="btn-reset-workout" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-bold border border-slate-700 transition">
+            Reset Run
+          </button>
+        </div>
+      </div>
+
+      <!-- Tap Instructions Hint -->
+      <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <span><strong class="text-emerald-400">Sprint:</strong> Tap card to start → Tap again to record elapsed times → Press <strong>Stop Sprint</strong> when done.</span>
+        <span><strong class="text-amber-400">Pause:</strong> Tap card to start countdown.</span>
+      </div>
+
+      <!-- Run Subtimers List -->
+      <div id="run-list" class="space-y-3.5">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== INLINE EDIT SUBTIMER MODAL ==================== -->
+  <div id="modal-edit-item" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-edit-title" class="text-base font-extrabold text-white">Edit Subtimer</h3>
+        <button id="btn-close-edit-modal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+      </div>
+      <form id="form-modal-edit" class="space-y-3.5">
+        <input type="hidden" id="edit-item-id" />
+        <div id="edit-field-distance-wrap">
+          <label for="edit-item-distance" class="block text-xs font-semibold text-slate-300 mb-1">Distance (m)</label>
+          <input id="edit-item-distance" type="number" min="1" step="1" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm font-bold text-white tabular-nums" />
+        </div>
+        <div>
+          <label id="edit-field-time-label" for="edit-item-time" class="block text-xs font-semibold text-slate-300 mb-1">Goal Time (sec or mm:ss)</label>
+          <input id="edit-item-time" type="text" required class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm font-bold text-white tabular-nums" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="btn-cancel-edit-modal" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-extrabold text-slate-950">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== WORKOUT COMPLETION REPORT MODAL ==================== -->
+  <div id="modal-report" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 overflow-y-auto">
+    <div class="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 mb-1">
+            Workout Complete
+          </span>
+          <h2 class="text-xl sm:text-2xl font-black text-white">Sprint Performance Report</h2>
+          <p id="report-timestamp" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <button id="btn-close-report" type="button" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <!-- Summary KPIs -->
+      <div id="report-summary-kpis" class="grid grid-cols-3 gap-3">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Detailed Sprint Breakdown -->
+      <div id="report-sprints-list" class="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Report Actions -->
+      <div class="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
+        <button id="btn-copy-report" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold border border-slate-700 transition">
+          Copy Report Text
+        </button>
+        <button id="btn-report-reset" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-lg shadow-emerald-500/20">
+          Reset Workout
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden textarea fallback for reliable clipboard copy inside iframes -->
+  <textarea id="clipboard-helper" class="sr-only" aria-hidden="true"></textarea>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. PWA BOOTSTRAP (Inline Web App Manifest, App Icon & Service Worker)
+     * =========================================================================
+     */
+    (function setupPWA() {
+      try {
+        // Generate SVG icon as Data URI
+        const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <rect width="512" height="512" rx="112" fill="#0f172a"/>
+          <circle cx="256" cy="276" r="164" fill="none" stroke="#10b981" stroke-width="32"/>
+          <path d="M256 184v92l60 44" fill="none" stroke="#34d399" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="200" y="56" width="112" height="28" rx="14" fill="#10b981"/>
+        </svg>`;
+        const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+        const touchIcon = document.getElementById('apple-touch-icon');
+        if (touchIcon) touchIcon.href = iconUrl;
+
+        // Inline Web App Manifest via Blob URL
+        const manifestObj = {
+          name: 'Sprint & Interval Timer PWA',
+          short_name: 'SprintTimer',
+          description: 'Trackside & gym sprint stopwatch with goal alerts and interval countdowns.',
+          start_url: location.href,
+          display: 'standalone',
+          background_color: '#020617',
+          theme_color: '#0f172a',
+          icons: [
+            { src: iconUrl, sizes: '192x192', type: 'image/svg+xml' },
+            { src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }
+          ]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+        const manifestLink = document.getElementById('manifest-link');
+        if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+
+        // Inline Service Worker for offline caching
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+          const swCode = `
+            const CACHE_NAME = 'sprint-timer-pwa-v1';
+            self.addEventListener('install', (e) => {
+              self.skipWaiting();
+            });
+            self.addEventListener('activate', (e) => {
+              e.waitUntil(self.clients.claim());
+            });
+            self.addEventListener('fetch', (e) => {
+              if (e.request.method !== 'GET') return;
+              e.respondWith(
+                caches.open(CACHE_NAME).then((cache) =>
+                  fetch(e.request)
+                    .then((res) => {
+                      if (res && res.status === 200) cache.put(e.request, res.clone());
+                      return res;
+                    })
+                    .catch(() => cache.match(e.request))
+                )
+              );
+            });
+          `;
+          const swBlob = new Blob([swCode], { type: 'application/javascript' });
+          navigator.serviceWorker.register(URL.createObjectURL(swBlob))
+            .then(() => {
+              const statusEl = document.getElementById('pwa-status');
+              if (statusEl) statusEl.textContent = 'PWA Offline Ready';
+            })
+            .catch(() => { /* Graceful fallback in sandboxed iframes */ });
+        }
+      } catch (err) {
+        console.warn('PWA setup fallback:', err);
+      }
+    })();
+
+    /**
+     * =========================================================================
+     * 2. AUDIO SYNTHESIZER (Web Audio API - Zero External Sound Files)
+     * =========================================================================
+     */
+    const AudioFX = (() => {
+      let ctx = null;
+      let muted = false;
+
+      function ensureCtx() {
+        if (!ctx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) ctx = new AudioContextClass();
+        }
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      }
+
+      function playTone(freq = 880, duration = 0.12, type = 'sine', volume = 0.25, delay = 0) {
+        if (muted) return;
+        try {
+          ensureCtx();
+          if (!ctx) return;
+          const now = ctx.currentTime + delay;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(volume, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        } catch (e) {
+          // Ignore audio errors if blocked
+        }
+      }
+
+      return {
+        isMuted: () => muted,
+        toggleMute: () => {
+          muted = !muted;
+          return muted;
+        },
+        tapStart: () => playTone(920, 0.1, 'triangle', 0.25),
+        tapRecord: () => playTone(1240, 0.09, 'sine', 0.25),
+        tapStop: () => {
+          playTone(660, 0.1, 'sine', 0.2, 0);
+          playTone(520, 0.14, 'sine', 0.2, 0.09);
+        },
+        pauseComplete: () => {
+          playTone(880, 0.14, 'sine', 0.3, 0);
+          playTone(880, 0.14, 'sine', 0.3, 0.18);
+          playTone(1174.66, 0.28, 'triangle', 0.35, 0.36);
+          if (navigator.vibrate) {
+            try { navigator.vibrate([180, 90, 260]); } catch (e) {}
+          }
+        }
+      };
+    })();
+
+    /**
+     * =========================================================================
+     * 3. TIME PARSING & FORMATTING UTILITIES
+     * =========================================================================
+     */
+    // Parses "12.5", "60", or "1:25.5" into seconds (float)
+    function parseTimeInput(raw) {
+      if (typeof raw === 'number') return raw > 0 ? raw : NaN;
+      const str = String(raw || '').trim();
+      if (!str) return NaN;
+      if (str.includes(':')) {
+        const parts = str.split(':').map(Number);
+        if (parts.some(isNaN) || parts.length > 3) return NaN;
+        if (parts.length === 2) return parts[0] * 60 + parts[1];
+        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+      const val = parseFloat(str);
+      return !isNaN(val) && val > 0 ? val : NaN;
+    }
+
+    // Formats seconds with 2 decimal places (e.g., 12.45s or 1:04.20)
+    function formatStopwatch(sec) {
+      const safe = Math.max(0, sec);
+      if (safe < 60) {
+        return safe.toFixed(2) + 's';
+      }
+      const mins = Math.floor(safe / 60);
+      const rem = (safe % 60).toFixed(2).padStart(5, '0');
+      return `${mins}:${rem}`;
+    }
+
+    // Formats goal/pause duration cleanly (e.g., 12.5s or 1:30)
+    function formatConfigTime(sec) {
+      if (sec < 60) {
+        return Number.isInteger(sec) ? `${sec}s` : `${sec.toFixed(2).replace(/\.?0+$/, '')}s`;
+      }
+      const mins = Math.floor(sec / 60);
+      const rem = sec % 60;
+      const remStr = Number.isInteger(rem) ? String(rem).padStart(2, '0') : rem.toFixed(1).padStart(4, '0');
+      return `${mins}:${remStr}`;
+    }
+
+    /**
+     * =========================================================================
+     * 4. APPLICATION STATE & PERSISTENCE
+     * =========================================================================
+     */
+    const STORAGE_KEY = 'sprint_interval_pwa_items_v1';
+
+    let state = {
+      mode: 'edit', // 'edit' | 'run'
+      items: [],    // [{ id, type: 'sprint'|'pause', distance?: number, goalTime?: number, duration?: number }]
+      // Runtime state keyed by item.id:
+      // Sprint: { status: 'idle'|'running'|'done', startTime: number, elapsed: number, records: number[] }
+      // Pause:  { status: 'idle'|'running'|'done', endTime: number, remaining: number, alarmFired: boolean }
+      runtime: {},
+      reportShownForCurrentRun: false
+    };
+
+    function createId() {
+      return 'sub_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    }
+
+    function saveItemsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items));
+      } catch (e) {
+        console.warn('Could not persist to localStorage:', e);
+      }
+    }
+
+    function loadItemsFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            state.items = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not read localStorage:', e);
+      }
+      // Load default starter workout on first visit
+      loadSampleWorkout(false);
+    }
+
+    function loadSampleWorkout(notify = true) {
+      state.items = [
+        { id: createId(), type: 'sprint', distance: 100, goalTime: 13.5 },
+        { id: createId(), type: 'pause', duration: 45 },
+        { id: createId(), type: 'sprint', distance: 200, goalTime: 28.0 },
+        { id: createId(), type: 'pause', duration: 60 },
+        { id: createId(), type: 'sprint', distance: 100, goalTime: 13.0 }
+      ];
+      saveItemsToStorage();
+      resetRuntimeState();
+      renderAll();
+      if (notify) showToast('Sample sprint workout loaded!');
+    }
+
+    function resetRuntimeState() {
+      state.runtime = {};
+      state.reportShownForCurrentRun = false;
+      state.items.forEach((item) => {
+        if (item.type === 'sprint') {
+          state.runtime[item.id] = {
+            status: 'idle',
+            startTime: 0,
+            elapsed: 0,
+            records: []
+          };
+        } else {
+          state.runtime[item.id] = {
+            status: 'idle',
+            endTime: 0,
+            remaining: item.duration,
+            alarmFired: false
+          };
+        }
+      });
+    }
+
+    function ensureRuntimeForItem(item) {
+      if (!state.runtime[item.id]) {
+        if (item.type === 'sprint') {
+          state.runtime[item.id] = { status: 'idle', startTime: 0, elapsed: 0, records: [] };
+        } else {
+          state.runtime[item.id] = { status: 'idle', endTime: 0, remaining: item.duration, alarmFired: false };
+        }
+      }
+      return state.runtime[item.id];
+    }
+
+    /**
+     * =========================================================================
+     * 5. TOAST NOTIFICATIONS & UI HELPERS
+     * =========================================================================
+     */
+    let toastTimer = null;
+    function showToast(msg) {
+      const container = document.getElementById('toast-container');
+      const box = document.getElementById('toast-message');
+      if (!container || !box) return;
+      box.textContent = msg;
+      container.classList.remove('opacity-0', 'translate-y-3');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        container.classList.add('opacity-0', 'translate-y-3');
+      }, 2400);
+    }
+
+    /**
+     * =========================================================================
+     * 6. MODE SWITCHING & EDIT MODE ACTIONS
+     * =========================================================================
+     */
+    function setMode(newMode) {
+      if (newMode === 'run' && state.items.length === 0) {
+        showToast('Add at least one sprint or pause first!');
+        return;
+      }
+      state.mode = newMode;
+
+      const tabEdit = document.getElementById('tab-edit');
+      const tabRun = document.getElementById('tab-run');
+      const viewEdit = document.getElementById('view-edit');
+      const viewRun = document.getElementById('view-run');
+
+      if (newMode === 'edit') {
+        tabEdit.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold bg-emerald-500 text-slate-950 shadow transition';
+        tabRun.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white transition';
+        viewEdit.classList.remove('hidden');
+        viewRun.classList.add('hidden');
+        renderEditList();
+      } else {
+        tabRun.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold bg-emerald-500 text-slate-950 shadow transition';
+        tabEdit.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white transition';
+        viewRun.classList.remove('hidden');
+        viewEdit.classList.add('hidden');
+        // Ensure all items have valid runtime objects
+        state.items.forEach(ensureRuntimeForItem);
+        renderRunList();
+      }
+    }
+
+    function moveItem(index, direction) {
+      const target = index + direction;
+      if (target < 0 || target >= state.items.length) return;
+      const copy = [...state.items];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(target, 0, moved);
+      state.items = copy;
+      saveItemsToStorage();
+      renderEditList();
+    }
+
+    function deleteItem(id) {
+      state.items = state.items.filter((it) => it.id !== id);
+      delete state.runtime[id];
+      saveItemsToStorage();
+      renderEditList();
+      showToast('Subtimer removed');
+    }
+
+    function openEditModal(id) {
+      const item = state.items.find((it) => it.id === id);
+      if (!item) return;
+
+      document.getElementById('edit-item-id').value = item.id;
+      const distWrap = document.getElementById('edit-field-distance-wrap');
+      const distInput = document.getElementById('edit-item-distance');
+      const timeLabel = document.getElementById('edit-field-time-label');
+      const timeInput = document.getElementById('edit-item-time');
+      const title = document.getElementById('modal-edit-title');
+
+      if (item.type === 'sprint') {
+        title.textContent = 'Edit Sprint Subtimer';
+        distWrap.classList.remove('hidden');
+        distInput.value = item.distance;
+        timeLabel.textContent = 'Goal Time (sec or mm:ss)';
+        timeInput.value = item.goalTime;
+      } else {
+        title.textContent = 'Edit Pause Subtimer';
+        distWrap.classList.add('hidden');
+        timeLabel.textContent = 'Pause Duration (sec or mm:ss)';
+        timeInput.value = item.duration;
+      }
+
+      const modal = document.getElementById('modal-edit-item');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEditModal() {
+      const modal = document.getElementById('modal-edit-item');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    /**
+     * =========================================================================
+     * 7. RUN MODE INTERACTION LOGIC (SPRINT & PAUSE)
+     * =========================================================================
+     */
+    function handleSubtimerTap(id) {
+      const item = state.items.find((it) => it.id === id);
+      if (!item) return;
+      const rt = ensureRuntimeForItem(item);
+
+      if (item.type === 'sprint') {
+        if (rt.status === 'idle') {
+          // 1st tap: Start sprint stopwatch
+          rt.status = 'running';
+          rt.startTime = performance.now();
+          rt.elapsed = 0;
+          rt.records = [];
+          AudioFX.tapStart();
+          renderRunList();
+        } else if (rt.status === 'running') {
+          // Subsequent taps while running: Record elapsed time
+          const nowElapsed = (performance.now() - rt.startTime) / 1000;
+          rt.elapsed = nowElapsed;
+          rt.records.push(nowElapsed);
+          AudioFX.tapRecord();
+          renderRunList();
+        }
+      } else if (item.type === 'pause') {
+        if (rt.status === 'idle') {
+          // Start pause countdown
+          rt.status = 'running';
+          rt.endTime = performance.now() + item.duration * 1000;
+          rt.remaining = item.duration;
+          rt.alarmFired = false;
+          AudioFX.tapStart();
+          renderRunList();
+        }
+      }
+    }
+
+    function stopSprintSubtimer(id, event) {
+      if (event) event.stopPropagation();
+      const item = state.items.find((it) => it.id === id);
+      if (!item || item.type !== 'sprint') return;
+      const rt = ensureRuntimeForItem(item);
+
+      if (rt.status === 'running') {
+        const finalElapsed = (performance.now() - rt.startTime) / 1000;
+        rt.elapsed = finalElapsed;
+        // If user never tapped a split before pressing Stop, record final stop time as the sprint's recorded time
+        if (rt.records.length === 0) {
+          rt.records.push(finalElapsed);
+        }
+        rt.status = 'done';
+        AudioFX.tapStop();
+        renderRunList();
+        checkWorkoutCompletion();
+      }
+    }
+
+    function finishPauseEarly(id, event) {
+      if (event) event.stopPropagation();
+      const item = state.items.find((it) => it.id === id);
+      if (!item || item.type !== 'pause') return;
+      const rt = ensureRuntimeForItem(item);
+      if (rt.status === 'running') {
+        rt.remaining = 0;
+        rt.status = 'done';
+        AudioFX.tapStop();
+        renderRunList();
+        checkWorkoutCompletion();
+      }
+    }
+
+    function resetSingleSubtimer(id, event) {
+      if (event) event.stopPropagation();
+      const item = state.items.find((it) => it.id === id);
+      if (!item) return;
+      if (item.type === 'sprint') {
+        state.runtime[id] = { status: 'idle', startTime: 0, elapsed: 0, records: [] };
+      } else {
+        state.runtime[id] = { status: 'idle', endTime: 0, remaining: item.duration, alarmFired: false };
+      }
+      state.reportShownForCurrentRun = false;
+      renderRunList();
+      showToast('Subtimer reset');
+    }
+
+    function checkWorkoutCompletion() {
+      if (state.items.length === 0) return;
+      const allDone = state.items.every((it) => ensureRuntimeForItem(it).status === 'done');
+      const btnReport = document.getElementById('btn-view-report');
+      if (allDone) {
+        if (btnReport) btnReport.classList.remove('hidden');
+        if (!state.reportShownForCurrentRun) {
+          state.reportShownForCurrentRun = true;
+          setTimeout(() => openCompletionReport(), 350);
+        }
+      } else {
+        if (btnReport) btnReport.classList.add('hidden');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 8. HIGH-PRECISION ANIMATION LOOP (60fps UI UPDATES)
+     * =========================================================================
+     */
+    function tickLoop() {
+      if (state.mode === 'run') {
+        const now = performance.now();
+        let anyPauseJustFinished = false;
+
+        state.items.forEach((item) => {
+          const rt = state.runtime[item.id];
+          if (!rt || rt.status !== 'running') return;
+
+          if (item.type === 'sprint') {
+            rt.elapsed = (now - rt.startTime) / 1000;
+            const isOverGoal = rt.elapsed > item.goalTime;
+
+            // Update live timer text & green/red goal indicator directly in DOM for 60fps smoothness
+            const timeEl = document.getElementById(`live-time-${item.id}`);
+            const badgeEl = document.getElementById(`goal-badge-${item.id}`);
+            const cardEl = document.getElementById(`run-card-${item.id}`);
+
+            if (timeEl) {
+              timeEl.textContent = formatStopwatch(rt.elapsed);
+              timeEl.className = `text-3xl sm:text-4xl font-black font-mono tabular-nums tracking-tight ${
+                isOverGoal ? 'text-rose-400' : 'text-emerald-400'
+              }`;
+            }
+            if (badgeEl) {
+              badgeEl.textContent = isOverGoal ? 'OVER GOAL' : 'ON PACE';
+              badgeEl.className = `px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wider ${
+                isOverGoal
+                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              }`;
+            }
+            if (cardEl) {
+              cardEl.classList.toggle('border-emerald-500/70', !isOverGoal);
+              cardEl.classList.toggle('border-rose-500/80', isOverGoal);
+            }
+          } else if (item.type === 'pause') {
+            const rem = (rt.endTime - now) / 1000;
+            if (rem <= 0) {
+              rt.remaining = 0;
+              rt.status = 'done';
+              if (!rt.alarmFired) {
+                rt.alarmFired = true;
+                AudioFX.pauseComplete();
+              }
+              anyPauseJustFinished = true;
+            } else {
+              rt.remaining = rem;
+              const timeEl = document.getElementById(`live-time-${item.id}`);
+              const barEl = document.getElementById(`pause-bar-${item.id}`);
+              if (timeEl) {
+                timeEl.textContent = formatStopwatch(rt.remaining);
+              }
+              if (barEl) {
+                const pct = Math.max(0, Math.min(100, (rt.remaining / item.duration) * 100));
+                barEl.style.width = `${pct}%`;
+              }
+            }
+          }
+        });
+
+        if (anyPauseJustFinished) {
+          renderRunList();
+          checkWorkoutCompletion();
+        }
+      }
+      requestAnimationFrame(tickLoop);
+    }
+
+    /**
+     * =========================================================================
+     * 9. RENDERING: EDIT LIST, RUN LIST, AND COMPLETION REPORT
+     * =========================================================================
+     */
+    function renderEditList() {
+      const container = document.getElementById('edit-list');
+      const countEl = document.getElementById('edit-count');
+      if (countEl) countEl.textContent = state.items.length;
+
+      if (state.items.length === 0) {
+        container.innerHTML = `
+          <div class="bg-slate-900/60 border border-dashed border-slate-700 rounded-2xl p-8 text-center space-y-2">
+            <p class="text-sm font-bold text-slate-300">No subtimers configured yet</p>
+            <p class="text-xs text-slate-400">Add a Sprint or Pause above, or click "Load Sample Workout".</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.items.map((item, idx) => {
+        const isSprint = item.type === 'sprint';
+        return `
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-7 h-7 rounded-lg bg-slate-800 text-slate-400 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                ${idx + 1}
+              </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider ${
+                    isSprint ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-400/15 text-amber-300'
+                  }">
+                    ${isSprint ? 'Sprint' : 'Pause'}
+                  </span>
+                  <span class="font-extrabold text-sm sm:text-base text-white truncate">
+                    ${isSprint ? `${item.distance}m` : `${formatConfigTime(item.duration)} Rest`}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5 tabular-nums">
+                  ${isSprint ? `Goal Time: <strong class="text-slate-200">${formatConfigTime(item.goalTime)}</strong>` : `Countdown timer`}
+                </p>
+              </div>
+            </div>
+
+            <!-- Item Controls -->
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="moveItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move Up"
+                class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs font-bold transition">
+                ↑
+              </button>
+              <button type="button" onclick="moveItem(${idx}, 1)" ${idx === state.items.length - 1 ? 'disabled' : ''} title="Move Down"
+                class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 text-xs font-bold transition">
+                ↓
+              </button>
+              <button type="button" onclick="openEditModal('${item.id}')" title="Edit"
+                class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold transition">
+                Edit
+              </button>
+              <button type="button" onclick="deleteItem('${item.id}')" title="Delete"
+                class="p-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 text-xs font-bold transition">
+                ✕
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderRunList() {
+      const container = document.getElementById('run-list');
+      const totalEl = document.getElementById('run-total-count');
+      const doneEl = document.getElementById('run-completed-count');
+
+      const doneCount = state.items.filter((it) => ensureRuntimeForItem(it).status === 'done').length;
+      if (totalEl) totalEl.textContent = state.items.length;
+      if (doneEl) doneEl.textContent = doneCount;
+
+      const btnReport = document.getElementById('btn-view-report');
+      if (btnReport) {
+        btnReport.classList.toggle('hidden', !(state.items.length > 0 && doneCount === state.items.length));
+      }
+
+      container.innerHTML = state.items.map((item, idx) => {
+        const rt = ensureRuntimeForItem(item);
+        const isSprint = item.type === 'sprint';
+
+        if (isSprint) {
+          const isRunning = rt.status === 'running';
+          const isDone = rt.status === 'done';
+          const isOverGoal = rt.elapsed > item.goalTime;
+
+          let cardBorder = 'border-slate-800 hover:border-slate-700 bg-slate-900';
+          if (isRunning) {
+            cardBorder = isOverGoal
+              ? 'border-rose-500/80 bg-rose-950/20 shadow-lg shadow-rose-500/10'
+              : 'border-emerald-500/70 bg-emerald-950/20 shadow-lg shadow-emerald-500/10';
+          } else if (isDone) {
+            cardBorder = 'border-slate-700 bg-slate-900/75';
+          }
+
+          // Recorded elapsed timestamps chips
+          const recordsHtml = rt.records.length > 0
+            ? `<div class="mt-3 pt-3 border-t border-slate-800/90">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Recorded Elapsed Times (${rt.records.length})
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${rt.records.map((rec, rIdx) => {
+                    const recOver = rec > item.goalTime;
+                    const splitDiff = rIdx > 0 ? rec - rt.records[rIdx - 1] : null;
+                    return `
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums ${
+                        recOver
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      }">
+                        <span class="opacity-75">#${rIdx + 1}:</span> ${formatStopwatch(rec)}
+                        ${splitDiff !== null ? `<span class="text-[10px] opacity-75">(+${splitDiff.toFixed(2)}s)</span>` : ''}
+                      </span>
+                    `;
+                  }).join('')}
+                </div>
+              </div>`
+            : '';
+
+          return `
+            <div id="run-card-${item.id}" onclick="handleSubtimerTap('${item.id}')"
+              class="tap-zone select-none cursor-pointer rounded-2xl border-2 p-4 sm:p-5 transition-all ${cardBorder}">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-extrabold text-slate-400 tabular-nums">#${idx + 1}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-400">
+                      Sprint
+                    </span>
+                    ${isDone ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase bg-slate-700 text-slate-200">Done</span>` : ''}
+                    ${isRunning ? `
+                      <span id="goal-badge-${item.id}" class="px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wider ${
+                        isOverGoal
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      }">
+                        ${isOverGoal ? 'OVER GOAL' : 'ON PACE'}
+                      </span>
+                    ` : ''}
+                  </div>
+
+                  <div class="flex items-baseline gap-3">
+                    <h3 class="text-xl sm:text-2xl font-black text-white">${item.distance}m</h3>
+                    <span class="text-xs sm:text-sm font-semibold text-slate-400 tabular-nums">
+                      Goal: <strong class="text-slate-200">${formatConfigTime(item.goalTime)}</strong>
+                    </span>
+                  </div>
+
+                  <p class="text-xs font-medium ${isRunning ? 'text-emerald-300' : 'text-slate-400'}">
+                    ${rt.status === 'idle' ? 'Tap anywhere on card to START' : ''}
+                    ${isRunning ? 'Tap card to RECORD time • Use Stop button to finish' : ''}
+                    ${isDone ? 'Sprint finished' : ''}
+                  </p>
+                </div>
+
+                <!-- Live / Final Stopwatch Display -->
+                <div class="text-right ml-auto">
+                  <div id="live-time-${item.id}" class="text-3xl sm:text-4xl font-black font-mono tabular-nums tracking-tight ${
+                    rt.status === 'idle'
+                      ? 'text-slate-300'
+                      : isOverGoal
+                        ? 'text-rose-400'
+                        : 'text-emerald-400'
+                  }">
+                    ${formatStopwatch(rt.elapsed)}
+                  </div>
+                </div>
+              </div>
+
+              ${recordsHtml}
+
+              <!-- Action Controls Row -->
+              <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+                ${rt.status !== 'idle' ? `
+                  <button type="button" onclick="resetSingleSubtimer('${item.id}', event)"
+                    class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 transition">
+                    Reset
+                  </button>
+                ` : ''}
+                ${isRunning ? `
+                  <button type="button" onclick="stopSprintSubtimer('${item.id}', event)"
+                    class="px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-black uppercase tracking-wider shadow-lg shadow-rose-500/25 transition">
+                    ■ Stop Sprint
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        } else {
+          // PAUSE SUBTIMER CARD
+          const isRunning = rt.status === 'running';
+          const isDone = rt.status === 'done';
+          const pct = Math.max(0, Math.min(100, (rt.remaining / item.duration) * 100));
+
+          let cardBorder = 'border-slate-800 hover:border-slate-700 bg-slate-900';
+          if (isRunning) {
+            cardBorder = 'border-amber-400/80 bg-amber-950/20 shadow-lg shadow-amber-400/10';
+          } else if (isDone) {
+            cardBorder = 'border-amber-500/60 bg-amber-950/25 pause-done-pulse';
+          }
+
+          return `
+            <div id="run-card-${item.id}" onclick="handleSubtimerTap('${item.id}')"
+              class="tap-zone select-none cursor-pointer rounded-2xl border-2 p-4 sm:p-5 transition-all ${cardBorder}">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-extrabold text-slate-400 tabular-nums">#${idx + 1}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider bg-amber-400/15 text-amber-300">
+                      Pause / Rest
+                    </span>
+                    ${isDone ? `
+                      <span class="px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-amber-400 text-slate-950">
+                        TIME ELAPSED!
+                      </span>
+                    ` : ''}
+                  </div>
+
+                  <div class="flex items-baseline gap-3">
+                    <h3 class="text-xl sm:text-2xl font-black text-white">${formatConfigTime(item.duration)}</h3>
+                    <span class="text-xs text-slate-400">
+                      ${rt.status === 'idle' ? 'Tap card to start countdown' : isRunning ? 'Resting...' : 'Rest interval complete'}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Countdown Display -->
+                <div class="text-right ml-auto">
+                  <div id="live-time-${item.id}" class="text-3xl sm:text-4xl font-black font-mono tabular-nums tracking-tight ${
+                    isDone ? 'text-amber-300' : isRunning ? 'text-amber-400' : 'text-slate-300'
+                  }">
+                    ${formatStopwatch(rt.remaining)}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Progress Bar -->
+              <div class="mt-3 w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div id="pause-bar-${item.id}" class="h-full bg-amber-400 transition-all duration-75" style="width: ${isDone ? 0 : pct}%"></div>
+              </div>
+
+              <!-- Controls -->
+              ${rt.status !== 'idle' ? `
+                <div class="mt-3.5 flex items-center justify-end gap-2">
+                  <button type="button" onclick="resetSingleSubtimer('${item.id}', event)"
+                    class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 transition">
+                    Reset
+                  </button>
+                  ${isRunning ? `
+                    <button type="button" onclick="finishPauseEarly('${item.id}', event)"
+                      class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition">
+                      Skip / Done
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }
+      }).join('');
+    }
+
+    function openCompletionReport() {
+      const sprintItems = state.items.filter((it) => it.type === 'sprint');
+      const timestampEl = document.getElementById('report-timestamp');
+      if (timestampEl) {
+        timestampEl.textContent = new Date().toLocaleString([], {
+          weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+      }
+
+      // Compute KPIs
+      let totalRecordedTaps = 0;
+      let underGoalCount = 0;
+      sprintItems.forEach((sp) => {
+        const rt = ensureRuntimeForItem(sp);
+        rt.records.forEach((rec) => {
+          totalRecordedTaps++;
+          if (rec <= sp.goalTime) underGoalCount++;
+        });
+      });
+
+      const kpiContainer = document.getElementById('report-summary-kpis');
+      kpiContainer.innerHTML = `
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 text-center">
+          <div class="text-[11px] font-bold uppercase text-slate-400">Sprints</div>
+          <div class="text-xl sm:text-2xl font-black text-white mt-0.5 tabular-nums">${sprintItems.length}</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 text-center">
+          <div class="text-[11px] font-bold uppercase text-slate-400">Recorded Times</div>
+          <div class="text-xl sm:text-2xl font-black text-sky-400 mt-0.5 tabular-nums">${totalRecordedTaps}</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 text-center">
+          <div class="text-[11px] font-bold uppercase text-slate-400">Goal Met</div>
+          <div class="text-xl sm:text-2xl font-black text-emerald-400 mt-0.5 tabular-nums">${underGoalCount}/${totalRecordedTaps}</div>
+        </div>
+      `;
+
+      const listContainer = document.getElementById('report-sprints-list');
+      if (sprintItems.length === 0) {
+        listContainer.innerHTML = `<p class="text-sm text-slate-400 text-center py-4">No sprint subtimers were included in this workout.</p>`;
+      } else {
+        listContainer.innerHTML = sprintItems.map((sp, i) => {
+          const rt = ensureRuntimeForItem(sp);
+          return `
+            <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-xs font-extrabold">
+                    Sprint #${i + 1}
+                  </span>
+                  <span class="text-base sm:text-lg font-black text-white">${sp.distance}m</span>
+                </div>
+                <span class="text-xs font-bold text-slate-400 tabular-nums">
+                  Goal: <strong class="text-slate-200">${formatConfigTime(sp.goalTime)}</strong>
+                </span>
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                ${rt.records.length > 0 ? rt.records.map((rec, rIdx) => {
+                  const isOver = rec > sp.goalTime;
+                  const diff = rec - sp.goalTime;
+                  const diffStr = diff <= 0 ? `${diff.toFixed(2)}s` : `+${diff.toFixed(2)}s`;
+                  return `
+                    <div class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-mono font-extrabold tabular-nums flex items-center gap-2 ${
+                      isOver
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    }">
+                      <span>#${rIdx + 1}: ${formatStopwatch(rec)}</span>
+                      <span class="text-[11px] opacity-80">(${diffStr})</span>
+                    </div>
+                  `;
+                }).join('') : `<span class="text-xs text-slate-500">No times recorded</span>`}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const modal = document.getElementById('modal-report');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeCompletionReport() {
+      const modal = document.getElementById('modal-report');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function buildPlainTextReport() {
+      const sprintItems = state.items.filter((it) => it.type === 'sprint');
+      const lines = [
+        `SPRINT WORKOUT REPORT (${new Date().toLocaleDateString()})`,
+        '----------------------------------------'
+      ];
+      sprintItems.forEach((sp, idx) => {
+        const rt = ensureRuntimeForItem(sp);
+        const timesStr = rt.records.map((rec, rIdx) => {
+          const status = rec <= sp.goalTime ? 'OK' : 'OVER';
+          return `#${rIdx + 1}: ${formatStopwatch(rec)} [${status}]`;
+        }).join(', ');
+        lines.push(`Sprint ${idx + 1} (${sp.distance}m | Goal: ${formatConfigTime(sp.goalTime)}): ${timesStr || 'None'}`);
+      });
+      return lines.join('\n');
+    }
+
+    function copyReportToClipboard() {
+      const text = buildPlainTextReport();
+      const helper = document.getElementById('clipboard-helper');
+      helper.value = text;
+      helper.classList.remove('sr-only');
+      helper.select();
+      try {
+        document.execCommand('copy');
+        showToast('Report copied to clipboard!');
+      } catch (e) {
+        showToast('Unable to copy report');
+      }
+      helper.classList.add('sr-only');
+    }
+
+    function renderAll() {
+      renderEditList();
+      renderRunList();
+    }
+
+    /**
+     * =========================================================================
+     * 10. EVENT LISTENERS & INITIALIZATION
+     * =========================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadItemsFromStorage();
+      resetRuntimeState();
+      setMode('edit');
+
+      // Mode Tabs
+      document.getElementById('tab-edit').addEventListener('click', () => setMode('edit'));
+      document.getElementById('tab-run').addEventListener('click', () => setMode('run'));
+      document.getElementById('btn-go-run').addEventListener('click', () => setMode('run'));
+
+      // Sound Toggle
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        const isMuted = AudioFX.toggleMute();
+        document.getElementById('icon-sound-on').classList.toggle('hidden', isMuted);
+        document.getElementById('icon-sound-off').classList.toggle('hidden', !isMuted);
+        showToast(isMuted ? 'Sound alerts muted' : 'Sound alerts enabled');
+      });
+
+      // Load Sample / Clear All
+      document.getElementById('btn-load-sample').addEventListener('click', () => loadSampleWorkout(true));
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        state.items = [];
+        state.runtime = {};
+        saveItemsToStorage();
+        renderEditList();
+        showToast('All subtimers cleared');
+      });
+
+      // Add Sprint Form
+      document.getElementById('form-add-sprint').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const dist = parseFloat(document.getElementById('sprint-distance').value);
+        const goal = parseTimeInput(document.getElementById('sprint-goal').value);
+        if (isNaN(dist) || dist <= 0 || isNaN(goal) || goal <= 0) {
+          showToast('Enter a valid distance and goal time');
+          return;
+        }
+        const newItem = { id: createId(), type: 'sprint', distance: dist, goalTime: goal };
+        state.items.push(newItem);
+        ensureRuntimeForItem(newItem);
+        saveItemsToStorage();
+        renderEditList();
+        showToast(`Added ${dist}m sprint (Goal: ${formatConfigTime(goal)})`);
+      });
+
+      // Add Pause Form
+      document.getElementById('form-add-pause').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const dur = parseTimeInput(document.getElementById('pause-duration').value);
+        if (isNaN(dur) || dur <= 0) {
+          showToast('Enter a valid pause duration');
+          return;
+        }
+        const newItem = { id: createId(), type: 'pause', duration: dur };
+        state.items.push(newItem);
+        ensureRuntimeForItem(newItem);
+        saveItemsToStorage();
+        renderEditList();
+        showToast(`Added ${formatConfigTime(dur)} pause`);
+      });
+
+      // Edit Modal Save / Close
+      document.getElementById('btn-close-edit-modal').addEventListener('click', closeEditModal);
+      document.getElementById('btn-cancel-edit-modal').addEventListener('click', closeEditModal);
+      document.getElementById('form-modal-edit').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('edit-item-id').value;
+        const item = state.items.find((it) => it.id === id);
+        if (!item) return;
+
+        const parsedTime = parseTimeInput(document.getElementById('edit-item-time').value);
+        if (isNaN(parsedTime) || parsedTime <= 0) {
+          showToast('Please enter a valid time');
+          return;
+        }
+
+        if (item.type === 'sprint') {
+          const dist = parseFloat(document.getElementById('edit-item-distance').value);
+          if (isNaN(dist) || dist <= 0) {
+            showToast('Please enter a valid distance');
+            return;
+          }
+          item.distance = dist;
+          item.goalTime = parsedTime;
+        } else {
+          item.duration = parsedTime;
+        }
+
+        // Reset runtime for edited item
+        delete state.runtime[id];
+        ensureRuntimeForItem(item);
+        saveItemsToStorage();
+        renderEditList();
+        closeEditModal();
+        showToast('Subtimer updated');
+      });
+
+      // Run Mode Reset & Report Controls
+      document.getElementById('btn-reset-workout').addEventListener('click', () => {
+        resetRuntimeState();
+        renderRunList();
+        showToast('Workout run reset');
+      });
+      document.getElementById('btn-view-report').addEventListener('click', openCompletionReport);
+      document.getElementById('btn-close-report').addEventListener('click', closeCompletionReport);
+      document.getElementById('btn-copy-report').addEventListener('click', copyReportToClipboard);
+      document.getElementById('btn-report-reset').addEventListener('click', () => {
+        closeCompletionReport();
+        resetRuntimeState();
+        renderRunList();
+        showToast('Ready for next set!');
+      });
+
+      // Start 60fps animation loop
+      requestAnimationFrame(tickLoop);
+    });
+  </script>
+</body>
+</html>

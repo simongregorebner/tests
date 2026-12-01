@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>HTML Tools</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #020617;
+            color: #f8fafc;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            margin: 0;
+            background:
+                radial-gradient(circle at 15% 15%, rgba(16, 185, 129, 0.12), transparent 28rem),
+                linear-gradient(145deg, #020617 0%, #0f172a 100%);
+        }
+
+        main {
+            width: min(960px, calc(100% - 40px));
+            margin: 0 auto;
+            padding: 64px 0;
+        }
+
+        .eyebrow {
+            margin: 0 0 10px;
+            color: #34d399;
+            font-size: 0.75rem;
+            font-weight: 800;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(2.25rem, 8vw, 4.5rem);
+            line-height: 1;
+            letter-spacing: -0.05em;
+        }
+
+        .intro {
+            max-width: 620px;
+            margin: 18px 0 36px;
+            color: #94a3b8;
+            font-size: 1.05rem;
+            line-height: 1.7;
+        }
+
+        .tools {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+            gap: 20px;
+        }
+
+        .tool-card {
+            display: block;
+            min-height: 220px;
+            padding: 28px;
+            border: 1px solid #1e293b;
+            border-radius: 24px;
+            background: rgba(15, 23, 42, 0.82);
+            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.22);
+            color: inherit;
+            text-decoration: none;
+            transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+        }
+
+        .tool-card:hover,
+        .tool-card:focus-visible {
+            transform: translateY(-4px);
+            border-color: #10b981;
+            background: rgba(15, 23, 42, 0.96);
+            outline: none;
+        }
+
+        .icon {
+            display: grid;
+            width: 48px;
+            height: 48px;
+            place-items: center;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #34d399, #0d9488);
+            color: #022c22;
+        }
+
+        .icon svg {
+            width: 25px;
+            height: 25px;
+        }
+
+        .tool-card h2 {
+            margin: 22px 0 8px;
+            font-size: 1.35rem;
+        }
+
+        .tool-card p {
+            margin: 0 0 24px;
+            color: #94a3b8;
+            line-height: 1.6;
+        }
+
+        .open {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: #6ee7b7;
+            font-size: 0.9rem;
+            font-weight: 800;
+        }
+
+        .open span {
+            transition: transform 180ms ease;
+        }
+
+        .tool-card:hover .open span,
+        .tool-card:focus-visible .open span {
+            transform: translateX(4px);
+        }
+
+        @media (max-width: 600px) {
+            main {
+                width: min(100% - 32px, 960px);
+                padding: 40px 0;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <p class="eyebrow">Workspace</p>
+        <h1>HTML Tools</h1>
+        <p class="intro">Choose a tool to open it. SprintTimer is available as a self-contained PWA for sprints,
+            intervals, rest periods, and goal tracking.</p>
+
+        <section class="tools" aria-label="Available tools">
+            <a class="tool-card" href="sprint_interval_timer_pwa.html">
+                <div class="icon" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <circle cx="12" cy="13" r="8"></circle>
+                        <path d="M12 9v4l2.5 2.5"></path>
+                        <path d="M9 2h6"></path>
+                        <path d="M12 2v3"></path>
+                    </svg>
+                </div>
+                <h2>Sprint &amp; Interval Timer</h2>
+                <p>Build workouts, run timed intervals and pauses, record splits, and compare results with goal times.
+                </p>
+                <div class="open">Open SprintTimer <span aria-hidden="true">&rarr;</span></div>
+            </a>
+        </section>
+    </main>
+</body>
+
+</html>
